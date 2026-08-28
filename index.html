@@ -1,0 +1,703 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>TapStorm 3D</title>
+
+<style>
+*{
+  box-sizing:border-box;
+  -webkit-tap-highlight-color:transparent;
+  user-select:none;
+}
+
+body{
+  margin:0;
+  overflow:hidden;
+  background:#050510;
+  color:white;
+  font-family:Arial,sans-serif;
+}
+
+canvas{
+  display:block;
+  touch-action:none;
+}
+
+#hud{
+  position:fixed;
+  top:10px;
+  left:10px;
+  right:10px;
+  z-index:10;
+  display:flex;
+  justify-content:space-between;
+  gap:8px;
+  pointer-events:none;
+}
+
+.stat{
+  background:rgba(12,15,40,.82);
+  border:1px solid rgba(255,255,255,.2);
+  border-radius:14px;
+  padding:8px 12px;
+  text-align:center;
+  min-width:75px;
+}
+
+.stat small{
+  display:block;
+  color:#bfc9ff;
+  font-size:10px;
+}
+
+.stat b{
+  font-size:19px;
+}
+
+#message{
+  position:fixed;
+  z-index:10;
+  top:80px;
+  left:50%;
+  transform:translateX(-50%);
+  width:90%;
+  text-align:center;
+  pointer-events:none;
+}
+
+#message h1{
+  margin:0;
+  font-size:clamp(30px,7vw,60px);
+  text-shadow:0 0 20px #9c7cff;
+}
+
+#message p{
+  margin:8px 0;
+  color:#d8dcff;
+  font-size:clamp(14px,3vw,20px);
+}
+
+#timerBox{
+  width:min(500px,80vw);
+  height:12px;
+  background:rgba(255,255,255,.15);
+  border-radius:20px;
+  margin:12px auto;
+  overflow:hidden;
+}
+
+#timer{
+  width:100%;
+  height:100%;
+  background:#6ce7ff;
+}
+
+.screen{
+  position:fixed;
+  inset:0;
+  z-index:30;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  padding:20px;
+  background:rgba(2,2,12,.88);
+}
+
+.hidden{
+  display:none!important;
+}
+
+.menu{
+  width:min(600px,100%);
+  padding:30px;
+  text-align:center;
+  background:rgba(15,18,50,.98);
+  border:2px solid #7d8cff;
+  border-radius:25px;
+  box-shadow:0 0 60px rgba(100,120,255,.35);
+}
+
+.menu h1{
+  font-size:clamp(45px,10vw,75px);
+  margin:0 0 10px;
+}
+
+.menu p{
+  color:#d9ddff;
+  line-height:1.6;
+}
+
+button{
+  border:none;
+  border-radius:14px;
+  padding:15px 28px;
+  font-size:18px;
+  font-weight:bold;
+  cursor:pointer;
+  color:white;
+  background:#7889ff;
+  touch-action:manipulation;
+}
+
+button:active{
+  transform:scale(.96);
+}
+
+#help{
+  position:fixed;
+  z-index:10;
+  bottom:12px;
+  left:50%;
+  transform:translateX(-50%);
+  text-align:center;
+  color:#cbd2ff;
+  font-size:13px;
+  pointer-events:none;
+  width:95%;
+}
+
+@media(max-width:600px){
+  .stat{
+    min-width:62px;
+    padding:7px;
+  }
+
+  .stat b{
+    font-size:16px;
+  }
+
+  #message{
+    top:72px;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<div id="hud">
+  <div class="stat"><small>SCORE</small><b id="score">0</b></div>
+  <div class="stat"><small>COMBO</small><b id="combo">0🔥</b></div>
+  <div class="stat"><small>LIVES</small><b id="lives">❤️❤️❤️</b></div>
+  <div class="stat"><small>BEST</small><b id="best">0</b></div>
+</div>
+
+<div id="message">
+  <h1 id="title">TAPSTORM 3D</h1>
+  <p id="instruction">React before the targets escape!</p>
+  <div id="timerBox"><div id="timer"></div></div>
+  <p id="status"></p>
+</div>
+
+<div id="startScreen" class="screen">
+  <div class="menu">
+    <h1>⚡ TAPSTORM 3D</h1>
+    <h2>THE TARGET STORM IS COMING.</h2>
+
+    <p>
+      🔴 RED = TAP<br>
+      🔵 BLUE = SWIPE IN ITS DIRECTION<br>
+      🟢 GREEN = HOLD<br>
+      🟡 YELLOW = DOUBLE TAP<br>
+      🟣 PURPLE = DON'T TOUCH!
+    </p>
+
+    <p>Targets get faster and more difficult as your combo grows. 🔥</p>
+
+    <button id="startButton">▶ START STORM</button>
+  </div>
+</div>
+
+<div id="gameOverScreen" class="screen hidden">
+  <div class="menu">
+    <h1>💥 STORM OVER</h1>
+    <p id="finalScore"></p>
+    <p id="finalBest"></p>
+    <button id="restartButton">🔄 PLAY AGAIN</button>
+  </div>
+</div>
+
+<div id="help">
+  PC: Click • Swipe with mouse • Hold mouse • Double-click<br>
+  Phone/iPad: Tap • Swipe • Hold • Double-tap
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+
+<script>
+let scene, camera, renderer, raycaster, pointer;
+let stars = [];
+let targets = [];
+
+let running = false;
+let score = 0;
+let combo = 0;
+let lives = 3;
+let level = 1;
+let best = Number(localStorage.getItem("tapstormBest")) || 0;
+
+let spawnTimer = 0;
+let lastTime = performance.now();
+
+let pointerDown = false;
+let pointerStartX = 0;
+let pointerStartY = 0;
+let pointerStartTime = 0;
+let lastTapTime = 0;
+let holdTimer = null;
+let holdTarget = null;
+
+const scoreEl = document.getElementById("score");
+const comboEl = document.getElementById("combo");
+const livesEl = document.getElementById("lives");
+const bestEl = document.getElementById("best");
+const titleEl = document.getElementById("title");
+const instructionEl = document.getElementById("instruction");
+const statusEl = document.getElementById("status");
+const timerEl = document.getElementById("timer");
+
+bestEl.textContent = best;
+
+const types = {
+  red:    { color: 0xff3344, action: "TAP",        text: "TAP!" },
+  blue:   { color: 0x3399ff, action: "SWIPE",      text: "SWIPE!" },
+  green:  { color: 0x22dd88, action: "HOLD",       text: "HOLD!" },
+  yellow: { color: 0xffcc22, action: "DOUBLE",     text: "DOUBLE TAP!" },
+  purple: { color: 0xbb55ff, action: "AVOID",      text: "DON'T TOUCH!" }
+};
+
+function init(){
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x050510);
+
+  camera = new THREE.PerspectiveCamera(
+    70,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    100
+  );
+
+  camera.position.set(0, 1.5, 8);
+  camera.lookAt(0, 1.5, -8);
+
+  renderer = new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  document.body.appendChild(renderer.domElement);
+
+  raycaster = new THREE.Raycaster();
+  pointer = new THREE.Vector2();
+
+  scene.add(new THREE.AmbientLight(0x7788ff,2));
+
+  const light = new THREE.PointLight(0x7788ff,8,50);
+  light.position.set(0,5,5);
+  scene.add(light);
+
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(35,80),
+    new THREE.MeshStandardMaterial({
+      color:0x10163d,
+      metalness:.5,
+      roughness:.4
+    })
+  );
+
+  floor.rotation.x = -Math.PI/2;
+  floor.position.z = -20;
+  scene.add(floor);
+
+  createStars();
+
+  renderer.domElement.addEventListener("pointerdown", onPointerDown);
+  renderer.domElement.addEventListener("pointerup", onPointerUp);
+  renderer.domElement.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("resize", resize);
+
+  animate();
+}
+
+function createStars(){
+  for(let i=0;i<140;i++){
+    const star = new THREE.Mesh(
+      new THREE.SphereGeometry(.04,5,5),
+      new THREE.MeshBasicMaterial({color:0xffffff})
+    );
+
+    resetStar(star);
+    scene.add(star);
+    stars.push(star);
+  }
+}
+
+function resetStar(star){
+  star.position.set(
+    (Math.random()-.5)*30,
+    (Math.random()-.5)*18+6,
+    -Math.random()*60
+  );
+}
+
+function startGame(){
+  running = true;
+  score = 0;
+  combo = 0;
+  lives = 3;
+  level = 1;
+  spawnTimer = 500;
+
+  clearTargets();
+  updateHUD();
+
+  titleEl.textContent = "⚡ TAPSTORM 3D";
+  instructionEl.textContent = "GET READY...";
+  statusEl.textContent = "";
+
+  document.getElementById("startScreen").classList.add("hidden");
+  document.getElementById("gameOverScreen").classList.add("hidden");
+
+  setTimeout(()=>{
+    if(running) spawnTarget();
+  },700);
+}
+
+function clearTargets(){
+  targets.forEach(target=>{
+    scene.remove(target.mesh);
+  });
+  targets=[];
+}
+
+function spawnTarget(){
+  if(!running) return;
+
+  const available = ["red","blue","green","yellow","purple"];
+
+  const typeName =
+    available[Math.floor(Math.random()*available.length)];
+
+  const type = types[typeName];
+
+  const geometry =
+    typeName === "blue"
+      ? new THREE.BoxGeometry(1.25,1.25,1.25)
+      : new THREE.SphereGeometry(.75,20,20);
+
+  const material = new THREE.MeshStandardMaterial({
+    color:type.color,
+    emissive:type.color,
+    emissiveIntensity:.7,
+    metalness:.4,
+    roughness:.3
+  });
+
+  const mesh = new THREE.Mesh(geometry,material);
+
+  mesh.position.set(
+    (Math.random()-.5)*8,
+    (Math.random()-.5)*5+2,
+    -22
+  );
+
+  const target = {
+    mesh,
+    type:typeName,
+    life:Math.max(1800,4200-level*120),
+    maxLife:Math.max(1800,4200-level*120),
+    hit:false
+  };
+
+  targets.push(target);
+  scene.add(mesh);
+
+  titleEl.textContent = type.text;
+  instructionEl.textContent =
+    typeName === "red" ? "Tap the RED target!" :
+    typeName === "blue" ? "Swipe quickly in ANY direction!" :
+    typeName === "green" ? "Press and hold on the GREEN target!" :
+    typeName === "yellow" ? "Double-tap the YELLOW target!" :
+    "DO NOT TOUCH THE PURPLE TARGET!";
+
+  spawnTimer =
+    Math.max(600,1900-level*45) + Math.random()*500;
+
+  if(combo > 0 && combo % 8 === 0){
+    level = Math.min(20,level+1);
+  }
+}
+
+function completeTarget(target){
+  if(!running || target.hit) return;
+
+  target.hit = true;
+
+  score += 100 + combo*12;
+  combo++;
+
+  statusEl.textContent =
+    combo >= 10
+      ? "🔥 PERFECT! " + combo + "x COMBO!"
+      : "⚡ NICE!";
+
+  scene.remove(target.mesh);
+  targets = targets.filter(t=>t!==target);
+
+  updateHUD();
+
+  if(targets.length === 0){
+    setTimeout(()=>{
+      if(running) spawnTarget();
+    },180);
+  }
+}
+
+function failTarget(target,text){
+  if(!running || target.hit) return;
+
+  target.hit = true;
+  scene.remove(target.mesh);
+  targets = targets.filter(t=>t!==target);
+
+  lives--;
+  combo=0;
+
+  statusEl.textContent=text;
+  updateHUD();
+
+  if(lives<=0){
+    setTimeout(endGame,500);
+  }else if(targets.length===0){
+    setTimeout(()=>{
+      if(running) spawnTarget();
+    },350);
+  }
+}
+
+function failWrong(){
+  if(!running) return;
+
+  lives--;
+  combo=0;
+  statusEl.textContent="❌ WRONG MOVE!";
+  updateHUD();
+
+  if(lives<=0){
+    setTimeout(endGame,500);
+  }
+}
+
+function updateHUD(){
+  scoreEl.textContent=score;
+  comboEl.textContent=combo+"🔥";
+  livesEl.textContent="❤️".repeat(lives)||"💀";
+}
+
+function getHitTarget(event){
+  const rect=renderer.domElement.getBoundingClientRect();
+
+  pointer.x=((event.clientX-rect.left)/rect.width)*2-1;
+  pointer.y=-((event.clientY-rect.top)/rect.height)*2+1;
+
+  raycaster.setFromCamera(pointer,camera);
+
+  const meshes=targets.map(t=>t.mesh);
+  const hits=raycaster.intersectObjects(meshes);
+
+  if(hits.length===0) return null;
+
+  return targets.find(t=>t.mesh===hits[0].object);
+}
+
+function onPointerDown(event){
+  if(!running) return;
+
+  pointerDown=true;
+  pointerStartX=event.clientX;
+  pointerStartY=event.clientY;
+  pointerStartTime=Date.now();
+
+  const target=getHitTarget(event);
+
+  if(!target) return;
+
+  if(target.type==="purple"){
+    failTarget(target,"💜 YOU TOUCHED PURPLE!");
+    return;
+  }
+
+  if(target.type==="green"){
+    holdTarget=target;
+
+    holdTimer=setTimeout(()=>{
+      if(holdTarget===target && pointerDown){
+        completeTarget(target);
+        holdTarget=null;
+      }
+    },650);
+  }
+}
+
+function onPointerMove(event){
+  if(!running || !pointerDown) return;
+
+  const dx=event.clientX-pointerStartX;
+  const dy=event.clientY-pointerStartY;
+  const distance=Math.sqrt(dx*dx+dy*dy);
+
+  if(distance>70){
+    const target=targets.find(t=>t.type==="blue");
+
+    if(target){
+      if(holdTimer) clearTimeout(holdTimer);
+      holdTimer=null;
+      holdTarget=null;
+
+      completeTarget(target);
+      pointerDown=false;
+    }
+  }
+}
+
+function onPointerUp(event){
+  if(!running) return;
+
+  const heldTime=Date.now()-pointerStartTime;
+  pointerDown=false;
+
+  if(holdTimer){
+    clearTimeout(holdTimer);
+    holdTimer=null;
+  }
+
+  if(holdTarget){
+    if(heldTime<650){
+      failTarget(holdTarget,"🟢 HOLD LONGER!");
+    }
+    holdTarget=null;
+    return;
+  }
+
+  const target=getHitTarget(event);
+
+  if(!target) return;
+
+  if(target.type==="red"){
+    completeTarget(target);
+    return;
+  }
+
+  if(target.type==="yellow"){
+    const now=Date.now();
+
+    if(now-lastTapTime<350){
+      completeTarget(target);
+      lastTapTime=0;
+    }else{
+      lastTapTime=now;
+      statusEl.textContent="🟡 TAP AGAIN!";
+    }
+    return;
+  }
+
+  if(target.type==="blue"){
+    failTarget(target,"🔵 YOU MUST SWIPE!");
+  }
+}
+
+function endGame(){
+  running=false;
+
+  if(score>best){
+    best=score;
+    localStorage.setItem("tapstormBest",best);
+  }
+
+  bestEl.textContent=best;
+
+  document.getElementById("finalScore").textContent=
+    "⚡ FINAL SCORE: "+score;
+
+  document.getElementById("finalBest").textContent=
+    "🏆 BEST SCORE: "+best;
+
+  document.getElementById("gameOverScreen")
+    .classList.remove("hidden");
+}
+
+function animate(now){
+  requestAnimationFrame(animate);
+
+  const delta=Math.min(50,now-lastTime);
+  lastTime=now;
+
+  stars.forEach(star=>{
+    star.position.z+=.12;
+
+    if(star.position.z>10){
+      resetStar(star);
+      star.position.z=-60;
+    }
+  });
+
+  if(running){
+    targets.slice().forEach(target=>{
+      target.life-=delta;
+
+      target.mesh.position.z+=
+        delta*.007*(1+level*.04);
+
+      target.mesh.rotation.x+=.02;
+      target.mesh.rotation.y+=.025;
+
+      const pulse=1+Math.sin(now*.008)*.08;
+      target.mesh.scale.set(pulse,pulse,pulse);
+
+      if(target.life<=0 || target.mesh.position.z>8){
+        if(target.type==="purple"){
+          completeTarget(target);
+        }else{
+          failTarget(target,"💥 TOO SLOW!");
+        }
+      }
+    });
+
+    const mainTarget=targets[0];
+
+    if(mainTarget){
+      timerEl.style.width=
+        Math.max(0,mainTarget.life/mainTarget.maxLife*100)+"%";
+    }else{
+      timerEl.style.width="100%";
+    }
+
+    spawnTimer-=delta;
+
+    if(spawnTimer<=0 && targets.length===0){
+      spawnTarget();
+    }
+  }
+
+  renderer.render(scene,camera);
+}
+
+function resize(){
+  camera.aspect=window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth,window.innerHeight);
+}
+
+document.getElementById("startButton")
+  .addEventListener("click",startGame);
+
+document.getElementById("restartButton")
+  .addEventListener("click",startGame);
+
+init();
+</script>
+
+</body>
+</html>
+```
